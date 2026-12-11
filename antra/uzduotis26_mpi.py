@@ -6,7 +6,9 @@ a = 1.0
 beta = 1.0
 T = 1.0
 delta = 1e-8
-N_sarasas = [15, 40, 80, 160, 320, 640, 1280]
+maks_iteraciju = 1000
+N_sarasas = [20, 40, 80, 160, 320, 640, 1280]
+tau_sarasas = [1 / 20, 1 / 40, 1 / 80, 1 / 160, 1 / 320, 1 / 640, 1 / 1280]
 
 
 def u_tikslus(x, t):
@@ -23,15 +25,19 @@ def f(x, t):
     return u_t - (a ** 2 + 1j) * u_xx - beta * netiesinis_x
 
 
-def perkelties_metodas(C, F):
-    N = len(F) - 1
+def paruosti_alfa(C, N):
     alfa = np.zeros(N + 1, dtype=complex)
-    beta_k = np.zeros(N + 1, dtype=complex)
     alfa[1] = 1.0
-
     for j in range(1, N):
         alfa[j + 1] = 1 / (C - alfa[j])
-        beta_k[j + 1] = (beta_k[j] + F[j]) / (C - alfa[j])
+    return alfa
+
+
+def thomas_algoritmas(alfa, F):
+    N = len(F) - 1
+    beta_k = np.zeros(N + 1, dtype=complex)
+    for j in range(1, N):
+        beta_k[j + 1] = (beta_k[j] + F[j]) * alfa[j + 1]
 
     y = np.zeros(N + 1, dtype=complex)
     y[N] = beta_k[N] / (1 - alfa[N])
@@ -57,6 +63,9 @@ def sprendimas(N, tau):
     x = np.linspace(0, 1, N + 1)
     k = a ** 2 + 1j
     C = 2 + 2 * h ** 2 / (k * tau)
+
+    alfa = paruosti_alfa(C, N)
+
     u = u_tikslus(x, 0)
     t = 0.0
     max_paklaida = 0.0
@@ -64,12 +73,13 @@ def sprendimas(N, tau):
     while t < T - tau / 2:
         f_vid = (f(x, t) + f(x, t + tau)) / 2
         u_senas = u.copy()
+        u_naujas = u.copy()
 
-        while True:
+        for _ in range(maks_iteraciju):
             u_vid = (u_senas + u) / 2
             g = np.abs(u_vid) ** 2 * u_vid
             F = sudaryti_F(u, g, f_vid, h, tau, k)
-            u_naujas = perkelties_metodas(C, F)
+            u_naujas = thomas_algoritmas(alfa, F)
             if np.max(np.abs(u_naujas - u_senas)) < delta:
                 break
             u_senas = u_naujas
@@ -88,7 +98,7 @@ def main():
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
     size = comm.Get_size()
-    parametru_poros = [(N, 1 / N) for N in N_sarasas]
+    parametru_poros = list(zip(N_sarasas, tau_sarasas))
     mano_poros = parametru_poros[rank::size]
 
     comm.Barrier()
